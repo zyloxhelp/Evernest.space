@@ -339,7 +339,7 @@
     if (hit) hit.qty = Math.min(10, hit.qty + item.qty); else cart.push(item);
     saveCart();
     track("AddToCart", { content_name: item.name, content_ids: [item.product], content_type: "product", value: item.price * item.qty, currency: "INR", num_items: item.qty, contents: [{ id: item.product, quantity: item.qty, item_price: item.price }] });
-    emit("add_to_cart", { items_text: item.name + " | " + item.packLabel + " x" + item.qty, total: item.price * item.qty });
+    emit("add_to_cart", { items_text: item.name + (item.variant ? " (" + item.variant + ")" : "") + " | " + item.packLabel + " x" + item.qty, total: item.price * item.qty });
   }
   function cardItem(btn) {
     var d = btn.dataset;
@@ -440,7 +440,7 @@
   /* ---------- Product page ---------- */
   var P = window.EVN_PRODUCT;
   if (P) {
-    var st = { p: 0, qty: 1, age: "", f: P.start ? P.start.f : 0, s: P.start ? P.start.s : 0 };
+    var st = { p: 0, qty: 1, age: "", f: P.start ? P.start.f : 0, t: P.start ? P.start.t : 0, s: P.start ? P.start.s : 0 };
     function curPacks() { return P.sizes ? P.sizes[st.s].packs : P.packs; }
     function curMrp() { return P.sizes ? P.sizes[st.s].mrp : P.mrp; }
     var $price = $("#pr-now"), $mrp = $("#pr-mrp"), $off = $("#pr-off"), $per = $("#pr-per");
@@ -477,61 +477,55 @@
     $("#qty-plus").addEventListener("click", function () { st.qty = Math.min(10, st.qty + 1); qo.textContent = st.qty; });
     function pdpItem() {
       var k = curPacks()[st.p];
-      var v = P.flavours ? P.flavours[st.f].label : (P.flavour || "");
+      var v = P.flavours ? P.types[st.t].label + ", " + P.flavours[st.f].label : (P.flavour || "");
       return { product: P.slug, name: P.name, variant: v, packLabel: k.label, qty: st.qty, price: k.price, mrp: curMrp() * k.n, age: st.age, thumb: P.thumb, url: P.url };
     }
     $$(".js-pdp-add").forEach(function (b) { b.addEventListener("click", function () { if (needAge()) return; var it = pdpItem(); flyToCart($(".gmain .js-pack"), function () { addToCart(it); openDrawer(); }); }); });
     $$(".js-pdp-buy").forEach(function (b) { b.addEventListener("click", function () { if (needAge()) return; var it = pdpItem(); flyToCart($(".gmain .js-pack"), function () { addToCart(it); goCheckout("buy_now"); }); }); });
     $$(".js-allrev").forEach(function (b) { b.addEventListener("click", function () { $$(".rv-more").forEach(function (r) { r.hidden = false; }); b.parentNode.hidden = true; }); });
-    /* protein: flavour and size swap the first two gallery images, the pack tiles and the prices */
+    /* protein: flavour, protein type and size. Flavour + type pick the pack shot (gallery slide 1); size changes price and servings. */
     function setTxt(id, t) { var el = $("#" + id); if (el) el.textContent = t; }
+    function hasImg(t, f) { return !!(P.img && P.img[P.types[t].key] && P.img[P.types[t].key][P.flavours[f].key]); }
     function applyVariant() {
       if (!P.sizes) return;
-      var fl = P.flavours[st.f], z = P.sizes[st.s], im = P.img[fl.key], main = im[z.key].main;
+      /* if the chosen type has no pack shot for this flavour, move to the first type that has one */
+      if (!hasImg(st.t, st.f)) { for (var i = 0; i < P.types.length; i++) { if (hasImg(i, st.f)) { st.t = i; break; } } }
+      var fl = P.flavours[st.f], ty = P.types[st.t], z = P.sizes[st.s], main = P.img[ty.key][fl.key];
       var sl = $$(".slide"), th = $$(".gthumb");
-      function swap(i, src, alt) {
-        var a = sl[i] && $("img", sl[i]), b = th[i] && $("img", th[i]);
-        if (a) { a.src = src; a.alt = alt; }
-        if (b) b.src = src;
-      }
-      swap(0, main, "Evernest Kids Protein Powder, " + fl.label + ", " + z.label);
-      swap(1, im.range, "Evernest Kids Protein Powder, " + fl.label + ", all sizes");
+      var a = sl[0] && $("img", sl[0]), b = th[0] && $("img", th[0]);
+      if (a) { a.src = main; a.alt = "Evernest Kids " + ty.label + " Powder, " + fl.label; }
+      if (b) b.src = main;
       P.thumb = main;
       var sb = $(".sb-img"); if (sb) sb.src = main;
-      $$(".packopt").forEach(function (b, i) {
-        var k = z.packs[i], im2 = $("img", b), sv = $(".pk-save", b);
-        if (im2) im2.src = im[z.key].pk[i];
-        var tb = $(".pk-t b", b); if (tb) tb.textContent = z.label;
-        var pp = $(".pp", b); if (pp) pp.textContent = money(k.price);
-        var pr = $(".per", b); if (pr) pr.textContent = k.n > 1 ? money(Math.round(k.price / k.n)) + " each" : "Single pack";
-        if (sv) { var sg = z.mrp * k.n - k.price; sv.textContent = "Save " + money(sg); sv.hidden = sg <= 0; }
+      $$(".flopt").forEach(function (x) { x.setAttribute("aria-pressed", String(+x.dataset.flav === st.f)); });
+      $$(".topt").forEach(function (x) {
+        var i = +x.dataset.t, ok = hasImg(i, st.f);
+        x.disabled = !ok; x.classList.toggle("na", !ok);
+        x.setAttribute("aria-pressed", String(i === st.t));
       });
-      $$(".flopt").forEach(function (b) { b.setAttribute("aria-pressed", String(+b.dataset.flav === st.f)); });
-      $$(".sizeopt").forEach(function (b) { b.setAttribute("aria-pressed", String(+b.dataset.s === st.s)); });
-      setTxt("flav-now", fl.label); setTxt("size-now", z.label);
-      setTxt("meta-flav", fl.label); setTxt("meta-unit", z.label + " · " + z.servings + " servings");
+      $$(".sizeopt").forEach(function (x) { x.setAttribute("aria-pressed", String(+x.dataset.s === st.s)); });
+      setTxt("flav-now", fl.label); setTxt("type-now", ty.label); setTxt("size-now", z.label);
+      setTxt("meta-flav", fl.label); setTxt("meta-type", ty.label); setTxt("meta-unit", z.label + " \u00b7 " + z.servings + " servings");
       setTxt("pack-now", z.label);
       applyPack();
     }
-    $$(".flopt").forEach(function (b) { b.addEventListener("click", function () { st.f = +b.dataset.flav; applyVariant(); if (typeof show === "function") show(0); }); });
-    $$(".sizeopt").forEach(function (b) { b.addEventListener("click", function () { st.s = +b.dataset.s; applyVariant(); if (typeof show === "function") show(0); }); });
-    /* warm the cache so a flavour or size tap swaps the picture instantly */
+    $$(".flopt").forEach(function (x) { x.addEventListener("click", function () { st.f = +x.dataset.flav; applyVariant(); if (typeof show === "function") show(0); }); });
+    $$(".topt").forEach(function (x) { x.addEventListener("click", function () { if (x.disabled) return; st.t = +x.dataset.t; applyVariant(); if (typeof show === "function") show(0); }); });
+    $$(".sizeopt").forEach(function (x) { x.addEventListener("click", function () { st.s = +x.dataset.s; applyVariant(); }); });
+    /* warm the cache so a flavour or type tap swaps the picture instantly */
     var warm = {};
     function pre(src) { if (!src || warm[src]) return; var im = new Image(); im.decoding = "async"; im.src = src; warm[src] = im; }
     function preloadAll() {
       if (!P.sizes) return;
-      var cf = P.flavours[st.f].key, cs = P.sizes[st.s].key, list = [];
-      P.sizes.forEach(function (z) { list.push(P.img[cf][z.key].main); });
-      P.flavours.forEach(function (f) { list.push(P.img[f.key][cs].main); });
-      P.flavours.forEach(function (f) { list.push(P.img[f.key].range); });
-      P.flavours.forEach(function (f) { P.sizes.forEach(function (z) { list.push(P.img[f.key][z.key].main); }); });
+      var list = [];
+      P.types.forEach(function (t) { P.flavours.forEach(function (f) { var u = P.img[t.key] && P.img[t.key][f.key]; if (u) list.push(u); }); });
       list.forEach(pre);
     }
     if (P.sizes) {
       applyVariant();
       if (document.readyState === "complete") preloadAll(); else window.addEventListener("load", function () { setTimeout(preloadAll, 50); });
-      $$(".flopt").forEach(function (b) { var f = P.flavours[+b.dataset.flav].key; ["pointerenter", "touchstart", "focus"].forEach(function (ev) { b.addEventListener(ev, function () { pre(P.img[f][P.sizes[st.s].key].main); pre(P.img[f].range); }, { passive: true }); }); });
-      $$(".sizeopt").forEach(function (b) { var z = P.sizes[+b.dataset.s].key; ["pointerenter", "touchstart", "focus"].forEach(function (ev) { b.addEventListener(ev, function () { pre(P.img[P.flavours[st.f].key][z].main); }, { passive: true }); }); });
+      $$(".flopt").forEach(function (x) { var f = +x.dataset.flav; ["pointerenter", "touchstart", "focus"].forEach(function (ev) { x.addEventListener(ev, function () { P.types.forEach(function (t, i) { if (hasImg(i, f)) pre(P.img[t.key][P.flavours[f].key]); }); }, { passive: true }); }); });
+      $$(".topt").forEach(function (x) { var t = +x.dataset.t; ["pointerenter", "touchstart", "focus"].forEach(function (ev) { x.addEventListener(ev, function () { if (hasImg(t, st.f)) pre(P.img[P.types[t].key][P.flavours[st.f].key]); }, { passive: true }); }); });
     } else applyPack();
     track("ViewContent", { content_name: P.name, content_ids: [P.slug], content_type: "product", value: P.packs[0].price, currency: "INR", contents: [{ id: P.slug, quantity: 1, item_price: P.packs[0].price }] });
 
